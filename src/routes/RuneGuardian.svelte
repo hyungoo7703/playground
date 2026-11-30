@@ -1,7 +1,7 @@
 <script>
   import { onMount, onDestroy } from "svelte";
   import { navigate } from "svelte-routing";
-  import { base, currentUser } from "../lib/store.js";
+  import { base, currentUser, isAdmin } from "../lib/store.js";
   import { api } from "../lib/api.js";
   import { toast } from "../lib/feedback.js";
   import { hasDrawn } from "../lib/rewards.js";
@@ -382,6 +382,7 @@
       } else if (e.type === "clear") {
         play("mythic");
         showClear = true;
+        const isFirstClear = !isRewardPending;
         if (reward !== "claimed") {
           localStorage.setItem(pendingKey, "1");
           isRewardPending = true;
@@ -389,7 +390,12 @@
         saveRun();
         // Not through sendRecord: the run goes on, and its last wave is still to be sent
         api.saveRuneRecord(game.wave).then(loadRecords);
-        checkReward();
+        // The admin hears of the clear that opens the reward, not of clears after it
+        checkReward().then(() => {
+          if (isFirstClear && reward === "available" && !$isAdmin) {
+            api.notifyReward({ source: "runeCleared", url: `${window.location.origin}${base}/` });
+          }
+        });
       } else if (e.type === "bossSummon") play("bossSummon");
       else if (e.type === "thief") {
         say("보물 고블린 등장!", FIELD.w / 2, VIEW.y + 72, "#ffd866", 16);
