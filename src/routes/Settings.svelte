@@ -16,7 +16,7 @@
     getNotificationPermission,
     registerPushDevice,
     autoRegisterPushIfGranted,
-    sendTestNotification,
+    sendTestPush,
     isNotificationSupported,
   } from "../lib/notification.js";
 
@@ -202,14 +202,16 @@
     }
   }
 
-  // 테스트 알림 발송
+  // 테스트 알림: 이 기기를 다시 등록한 뒤 서버를 거쳐 실제 푸시로 보낸다
   async function handleSendTestNoti() {
     isSendingNoti = true;
-    const ok = await sendTestNotification();
-    if (ok) {
-      notiMessage = "✨ 테스트 알림을 발송했습니다. 화면 상단 배너를 확인해보세요!";
-    } else {
-      notiMessage = "⚠️ 알림 발송에 실패했습니다. 권한을 확인해주세요.";
+    try {
+      const res = await sendTestPush(me);
+      notiMessage = res.success
+        ? `✨ 서버가 테스트 알림을 보냈습니다. 몇 초 안에 이 기기에 알림이 떠야 합니다.\n${res.message || ""}`
+        : `⚠️ 서버가 알림을 보내지 못했습니다.\n${res.message || ""}`;
+    } catch (e) {
+      notiMessage = `⚠️ 이 기기를 등록하지 못했습니다: ${e.message}`;
     }
     isSendingNoti = false;
   }
@@ -501,7 +503,7 @@
     {#if notiMessage}
       <div
         in:fade
-        class="p-3 bg-blue-50 dark:bg-blue-950/30 text-blue-800 dark:text-blue-200 border border-blue-200 dark:border-blue-800 rounded-xl text-xs font-medium leading-relaxed"
+        class="p-3 bg-blue-50 dark:bg-blue-950/30 text-blue-800 dark:text-blue-200 border border-blue-200 dark:border-blue-800 rounded-xl text-xs font-medium leading-relaxed whitespace-pre-line"
       >
         {notiMessage}
       </div>

@@ -34,7 +34,8 @@ export function getNotificationPermission() {
   return Notification.permission;
 }
 
-export const VAPID_VERSION = "v2_2026_08_15";
+// Raised whenever every device has to send its address to the server again
+export const REGISTRATION_VERSION = "v3_2026_11_30";
 
 // 알림 권한 요청 및 구글 시트에 기기 푸시 주소 등록
 export async function registerPushDevice(customUserName = null) {
@@ -48,34 +49,24 @@ export async function registerPushDevice(customUserName = null) {
     return { success: false, permission, message: "알림 권한이 허용되지 않았습니다." };
   }
 
-  // 2. 서비스 워커 및 PushManager 구독 생성 (기존 구형 구독이 있으면 해제 후 새 VAPID 키로 재구독)
+  // 2. 이 기기의 푸시 구독. A subscription made with the current key is kept: making a new one
+  // each time would strand the address the server already holds. One made with an older key
+  // can no longer be reached, so it is replaced.
   const registration = await navigator.serviceWorker.ready;
-  const existingSub = await registration.pushManager.getSubscription();
-
-  if (existingSub) {
-    try {
-      await existingSub.unsubscribe();
-    } catch (unsubErr) {
-      console.warn("기존 구형 구독 해제 경고:", unsubErr);
+  const key = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+  let subscription = await registration.pushManager.getSubscription();
+  if (subscription) {
+    const used = new Uint8Array(subscription.options?.applicationServerKey || []);
+    const isCurrent = used.length === key.length && used.every((byte, i) => byte === key[i]);
+    if (!isCurrent) {
+      await subscription.unsubscribe().catch(() => {});
+      subscription = null;
     }
   }
-
-  let subscription = null;
-  try {
-    subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-    });
-  } catch (e) {
-    console.warn("VAPID 구독 생성 실패, 기본 구독 시도:", e);
-    subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-    });
-  }
-
-  if (!subscription) {
-    throw new Error("푸시 구독 객체 생성에 실패했습니다.");
-  }
+  subscription ??= await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: key,
+  });
 
   const userName =
     customUserName || localStorage.getItem("currentUser") || "가족";
@@ -87,9 +78,12 @@ export async function registerPushDevice(customUserName = null) {
   });
 
   if (res && res.success) {
-    localStorage.setItem("isPushRegistered", "true");
+    // Done only once the server keeps a row per device. A backend from before that keeps one row
+    // per person, where another device may overwrite this one, so the address is sent again next visit.
+    // TODO(backend redeploy): store "true" outright once the per-device backend is live
+    localStorage.setItem("isPushRegistered", String(res.per_device === true));
     localStorage.setItem("lastPushUser", userName);
-    localStorage.setItem("push_vapid_version", VAPID_VERSION);
+    localStorage.setItem("push_vapid_version", REGISTRATION_VERSION);
     return { success: true, permission: "granted", message: "기기 등록 완료" };
   } else {
     throw new Error(res?.message || "구글 시트에 기기 등록 실패");
@@ -106,8 +100,8 @@ export async function autoRegisterPushIfGranted() {
   const lastUser = localStorage.getItem("lastPushUser");
   const storedVersion = localStorage.getItem("push_vapid_version");
 
-  // 이미 현재 최신 VAPID 버전으로 등록되었고 사용자가 동일하면 중복 요청 생략
-  if (isRegistered === "true" && lastUser === currentUser && storedVersion === VAPID_VERSION) return;
+  // 이미 현재 버전으로 등록되었고 사용자가 동일하면 중복 요청 생략
+  if (isRegistered === "true" && lastUser === currentUser && storedVersion === REGISTRATION_VERSION) return;
 
   try {
     await registerPushDevice(currentUser);
@@ -116,50 +110,14 @@ export async function autoRegisterPushIfGranted() {
   }
 }
 
-
-// 로컬 알림 발송 (서비스 워커 또는 Notification API 사용)
-export async function showLocalNotification(title, options = {}) {
-  if (!isNotificationSupported()) {
-    console.warn("알림 미지원 브라우저입니다.");
-    return false;
-  }
-
-  if (Notification.permission !== "granted") {
-    console.warn("알림 권한이 허용되지 않았습니다:", Notification.permission);
-    return false;
-  }
-
-  const defaultOptions = {
-    icon: "./icon-192x192.png",
-    badge: "./icon-192x192.png",
-    vibrate: [100, 50, 100],
-    data: {
-      url: window.location.origin + window.location.pathname,
-    },
-    ...options,
-  };
-
-  try {
-    if ("serviceWorker" in navigator) {
-      const registration = await navigator.serviceWorker.ready;
-      if (registration && registration.showNotification) {
-        await registration.showNotification(title, defaultOptions);
-        return true;
-      }
-    }
-
-    new Notification(title, defaultOptions);
-    return true;
-  } catch (error) {
-    console.error("알림 발송 실패:", error);
-    return false;
-  }
-}
-
-// 테스트 알림 발송 함수
-export async function sendTestNotification() {
-  return showLocalNotification("가족의 공간 🔔", {
-    body: "푸시 알림이 정상적으로 작동하고 있습니다! 환영합니다 ✨",
-    tag: "test-notification",
+// A test that goes the whole way: this device's address is registered afresh, then the server
+// is asked to push to this account. The answer is the server's own count of what went out.
+export async function sendTestPush(userName) {
+  await registerPushDevice(userName);
+  return api.sendPushNotification({
+    target_user: userName,
+    title: "가족의 공간 🔔",
+    body: "서버에서 보낸 테스트 알림이에요. 이 알림이 보이면 푸시가 정상입니다 ✨",
+    url: window.location.origin + window.location.pathname,
   });
 }
