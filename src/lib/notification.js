@@ -35,7 +35,7 @@ export function getNotificationPermission() {
 }
 
 // Raised whenever every device has to send its address to the server again
-export const REGISTRATION_VERSION = "v3_2026_11_30";
+export const REGISTRATION_VERSION = "v4_2026_12_03";
 
 // 알림 권한 요청 및 구글 시트에 기기 푸시 주소 등록
 export async function registerPushDevice(customUserName = null) {
