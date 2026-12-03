@@ -4,7 +4,7 @@
   import { navigate } from "svelte-routing";
   import { base, isAdmin, currentUser } from "../lib/store.js";
   import { api } from "../lib/api.js";
-  import { formatDate, kstNow } from "../lib/utils.js";
+  import { formatDate, parseDate, kstNow } from "../lib/utils.js";
   import { readCache, writeCache } from "../lib/cache.js";
   import { toast } from "../lib/feedback.js";
   import { openRecapYear } from "../lib/recap.js";
@@ -51,6 +51,8 @@
   $: upcomingEvents = monthlyEvents.filter((e) => e.date.slice(0, 10) >= loadedDay);
   $: pastEvents = monthlyEvents.filter((e) => e.date.slice(0, 10) < loadedDay).reverse();
   $: shownEvents = showPast ? [...upcomingEvents, ...pastEvents] : upcomingEvents;
+  $: todayEventCount = monthlyEvents.filter((e) => e.date.slice(0, 10) === loadedDay).length;
+  const daysUntil = (date, from) => Math.round((parseDate(date.slice(0, 10)) - parseDate(from)) / 86400000);
 
   // AI Knowledge custom notes (Admin only management)
   let aiKnowledgeList = [];
@@ -319,11 +321,11 @@
 
 <svelte:document on:visibilitychange={handleVisibility} />
 
-<div class="space-y-6 max-w-md mx-auto pb-16">
+<div class="space-y-6 max-w-md mx-auto">
 
   <header
     in:fade={{ duration: 800 }}
-    class="relative overflow-hidden rounded-[2.5rem] bg-gray-900 p-8 text-white shadow-2xl"
+    class="relative overflow-hidden rounded-[2.5rem] bg-gray-900 p-6 text-white shadow-2xl"
   >
     <div class="relative z-10">
       <span class="text-indigo-400 font-bold text-sm tracking-widest"
@@ -332,7 +334,52 @@
       <h1 class="text-3xl font-black mt-1 leading-tight">
         {userName}님,<br />오늘도 반갑습니다!
       </h1>
+
+      <!-- Today at a glance. The row keeps its height while loading, so nothing below jumps -->
+      <div class="flex flex-wrap items-center gap-1.5 mt-4 min-h-[40px]">
+        {#if hasEvents}
+          <button
+            type="button"
+            on:click={() => navigateTo("events")}
+            class="inline-flex items-center min-h-[40px] px-3 rounded-full text-xs font-bold whitespace-nowrap border active:scale-95 transition-all {todayEventCount > 0
+              ? 'bg-indigo-500/40 border-indigo-300/40 text-white'
+              : 'bg-white/10 border-white/15 text-white/70'}"
+          >
+            📅 {todayEventCount > 0 ? `오늘 일정 ${todayEventCount}개` : "오늘 일정 없음"}
+          </button>
+        {:else if !isDone}
+          <span class="h-10 w-28 rounded-full bg-white/10 animate-pulse"></span>
+        {/if}
+        {#if ledgerLoaded}
+          <button
+            type="button"
+            on:click={() => navigateTo("ledger")}
+            class="inline-flex items-center min-h-[40px] px-3 rounded-full text-xs font-bold whitespace-nowrap border active:scale-95 transition-all {monthUnsettledCount > 0
+              ? 'bg-rose-500/40 border-rose-300/40 text-white'
+              : 'bg-white/10 border-white/15 text-white/70'}"
+          >
+            💰 {monthUnsettledCount > 0 ? `미정산 ${monthUnsettledCount}건` : "미정산 없음"}
+          </button>
+        {:else if !isDone}
+          <span class="h-10 w-24 rounded-full bg-white/10 animate-pulse"></span>
+        {/if}
+      </div>
     </div>
+
+    <!-- In the header's free corner: floating over the page, it sat on top of whatever was under it -->
+    <button
+      type="button"
+      on:click={openButler}
+      class="absolute z-10 top-5 right-5 w-14 h-14 flex flex-col items-center justify-center gap-0.5 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 border border-white/20 shadow-lg active:scale-95 transition-all"
+      aria-label="우리집 AI 집사 열기"
+    >
+      <span class="text-xl leading-none">🤖</span>
+      <span class="text-[11px] font-black leading-none whitespace-nowrap">AI 집사</span>
+      <span class="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+        <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400"></span>
+      </span>
+    </button>
     <div
       class="absolute -right-10 -top-10 w-40 h-40 bg-indigo-600/20 rounded-full blur-3xl"
     ></div>
@@ -574,6 +621,16 @@
                   </p>
                 {/if}
               </div>
+              {#if event.date.slice(0, 10) >= loadedDay}
+                {@const left = daysUntil(event.date, loadedDay)}
+                <span
+                  class="shrink-0 whitespace-nowrap text-xs font-black px-2 py-0.5 rounded-full {left === 0
+                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-200'
+                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'}"
+                >
+                  {left === 0 ? "오늘" : `D-${left}`}
+                </span>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -610,9 +667,13 @@
         </h3>
         {#if ledgerLoaded}
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-            총 {monthCount}건{monthUnsettledCount > 0
-              ? ` · 미정산 ${monthUnsettledCount}건 (${monthUnsettledLabel})`
-              : " · 모두 정산 완료 ✨"}
+            {monthCount === 0
+              ? "이번 달에는 아직 기록이 없습니다."
+              : `총 ${monthCount}건${
+                  monthUnsettledCount > 0
+                    ? ` · 미정산 ${monthUnsettledCount}건 (${monthUnsettledLabel})`
+                    : " · 모두 정산 완료 ✨"
+                }`}
           </p>
         {:else}
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1 {isDone ? '' : 'animate-pulse'}">
@@ -687,28 +748,6 @@
       </form>
     </section>
   {/if}
-
-  <!-- Floating AI Butler Button -->
-  <button
-    type="button"
-    on:click={openButler}
-    style="bottom: calc(5rem + env(safe-area-inset-bottom)); right: max(1.25rem, calc(50% - 14rem + 1.25rem));"
-    class="fixed z-50 bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white pl-3.5 pr-4 py-3 rounded-full shadow-2xl flex items-center gap-2 border-2 border-white/20 active:scale-95 transition-all group"
-    aria-label="우리집 AI 집사 열기"
-    in:fade={{ duration: 400 }}
-  >
-    <div class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-lg shadow-inner group-hover:rotate-12 transition-transform">
-      🤖
-    </div>
-    <div class="text-left">
-      <span class="block text-xs font-black leading-tight">AI 집사</span>
-      <span class="block text-[11px] text-indigo-200 font-bold leading-tight">실시간 비서</span>
-    </div>
-    <span class="relative flex h-2 w-2 ml-0.5">
-      <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-      <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
-    </span>
-  </button>
 
   <!-- Family Butler Modal -->
   <svelte:component

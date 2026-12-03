@@ -1,4 +1,5 @@
 
+import { writable } from 'svelte/store';
 import { GAS_URL, APP_SECRET, signOut } from './store.js';
 import { MARKET_PRICE } from './ledger.js';
 
@@ -47,7 +48,12 @@ function normalize(result) {
     return result;
 }
 
+// How many requests are on their way. Pages show their saved copy at once and swap in the
+// server's answer seconds later; the bar at the top of the screen is the sign of that wait.
+export const pendingRequests = writable(0);
+
 async function post(action, payload) {
+    pendingRequests.update((n) => n + 1);
     try {
         const response = await fetch(GAS_URL, {
             method: "POST",
@@ -65,6 +71,8 @@ async function post(action, payload) {
     } catch (error) {
         console.error(`API Error (${action}):`, error);
         return { success: false, message: error.message };
+    } finally {
+        pendingRequests.update((n) => n - 1);
     }
 }
 

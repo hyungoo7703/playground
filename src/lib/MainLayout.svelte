@@ -1,7 +1,9 @@
 <script>
   import { onMount } from "svelte";
+  import { fade } from "svelte/transition";
   import { Route, navigate, useLocation } from "svelte-routing";
   import { base, deferredPrompt, isLoggedIn } from "./store.js";
+  import { pendingRequests } from "./api.js";
 
   import TabBar from "./TabBar.svelte";
   import Toaster from "./components/Toaster.svelte";
@@ -137,6 +139,46 @@
     <TabBar />
   {/if}
 
+  <!-- The game draws its own screen and asks the server for little: no bar over it -->
+  {#if $pendingRequests > 0 && !isGameplayPage}
+    <div class="sync-bar" aria-hidden="true" transition:fade={{ duration: 200 }}><span></span></div>
+  {/if}
+
   <Toaster />
   <ConfirmDialog />
 </div>
+
+<style>
+  .sync-bar {
+    position: fixed;
+    top: env(safe-area-inset-top, 0px);
+    left: 0;
+    right: 0;
+    z-index: 70;
+    height: 3px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .sync-bar span {
+    display: block;
+    width: 40%;
+    height: 100%;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, transparent, #6366f1, #ec4899, transparent);
+    animation: sync-slide 1.1s ease-in-out infinite;
+  }
+  @keyframes sync-slide {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sync-bar span {
+      width: 100%;
+      animation: none;
+    }
+  }
+</style>
