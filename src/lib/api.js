@@ -1,5 +1,6 @@
 
 import { GAS_URL, APP_SECRET, signOut } from './store.js';
+import { MARKET_PRICE } from './ledger.js';
 
 // ==========================================
 // 시간 기반 토큰 생성 (TOTP 방식)
@@ -28,6 +29,7 @@ const SHAPES = {
     ledger: (item) => ({
         ...withText(item, ["type", "title", "giver", "receiver"]),
         amount: toAmount(item.amount),
+        isMarketPrice: item.amount === MARKET_PRICE,
         is_settled: isTrue(item.is_settled),
     }),
     events: (item) => withText(item, ["title", "category"]),

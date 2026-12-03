@@ -5,6 +5,7 @@
   import { formatDate, onResume } from "../lib/utils.js";
   import { readCache, writeCache } from "../lib/cache.js";
   import { currentUser, isAdmin } from "../lib/store.js";
+  import { MARKET_PRICE, amountLabel, sumLabel } from "../lib/ledger.js";
   import Spinner from "../lib/components/Spinner.svelte";
   import LoadError from "../lib/components/LoadError.svelte";
   import Modal from "../lib/components/Modal.svelte";
@@ -29,6 +30,7 @@
       giver,
       receiver: USERS.find((u) => u !== giver),
       is_settled: false,
+      isMarketPrice: false,
     };
   }
 
@@ -251,7 +253,7 @@
     const amount = Number(amountText.replace(/\D/g, ""));
     if (!/^\d{4}-\d{2}-\d{2}$/.test(formData.date)) return toast("날짜를 선택해주세요.", "info");
     if (!title) return toast("내용을 입력해주세요.", "info");
-    if (!amount) return toast("금액을 숫자로 입력해주세요.", "info");
+    if (!formData.isMarketPrice && !amount) return toast("금액을 숫자로 입력해주세요.", "info");
     if (!USERS.includes(formData.giver) || !USERS.includes(formData.receiver))
       return toast("누가, 누구에게를 선택해주세요.", "info");
     if (formData.type === "이체" && formData.giver === formData.receiver)
@@ -260,7 +262,9 @@
     isSubmitting = true;
     let res;
 
-    const payload = { ...formData, title, amount };
+    // The server takes the word itself as the amount of an entry at the going rate
+    const { isMarketPrice, ...entry } = formData;
+    const payload = { ...entry, title, amount: isMarketPrice ? MARKET_PRICE : amount };
 
     if (payload.date) {
       payload.day = new Date(payload.date).getDate();
@@ -362,11 +366,6 @@
     return true;
   });
 
-  $: totalAmount = monthItems.reduce(
-    (sum, item) => sum + cleanAmount(item.amount),
-    0,
-  );
-
   $: unsettledItems = monthItems.filter((i) => !i.is_settled);
   // What the list shows
   // What still needs settling comes first, and within each group the latest
@@ -376,6 +375,7 @@
     (sum, item) => sum + cleanAmount(item.amount),
     0,
   );
+  $: hasUnsettledMarketPrice = unsettledItems.some((item) => item.isMarketPrice);
 
   // Nudge Push State
   let showNudgeModal = false;
@@ -392,11 +392,9 @@
       if (!acc[giver]) {
         acc[giver] = {
           giver,
-          totalAmount: 0,
           items: [],
         };
       }
-      acc[giver].totalAmount += cleanAmount(item.amount);
       acc[giver].items.push(item);
       return acc;
     }, {}),
@@ -414,7 +412,7 @@
     isSendingNudge = { ...isSendingNudge, [debtor.giver]: true };
 
     const title = `[${displayMonth}월 장부 이체 알림] 💸`;
-    const body = `${debtor.giver}님, ${displayMonth}월 미정산 이체 ${debtor.totalAmount.toLocaleString()}원(${debtor.items.length}건)이 있습니다. 확인 후 정산해주세요! 🙏`;
+    const body = `${debtor.giver}님, ${displayMonth}월 미정산 이체 ${sumLabel(debtor.items)}(${debtor.items.length}건)이 있습니다. 확인 후 정산해주세요! 🙏`;
 
     try {
       const res = await api.sendPushNotification({
@@ -453,7 +451,7 @@
 
     for (const debtor of debtorsList) {
       const title = `[${displayMonth}월 장부 이체 알림] 💸`;
-      const body = `${debtor.giver}님, ${displayMonth}월 미정산 이체 ${debtor.totalAmount.toLocaleString()}원(${debtor.items.length}건)이 있습니다. 확인 후 정산해주세요! 🙏`;
+      const body = `${debtor.giver}님, ${displayMonth}월 미정산 이체 ${sumLabel(debtor.items)}(${debtor.items.length}건)이 있습니다. 확인 후 정산해주세요! 🙏`;
 
       try {
         const res = await api.sendPushNotification({
@@ -542,16 +540,22 @@
         </span>
 
         <div class="flex items-baseline justify-center gap-1">
-          <p class="text-4xl font-black tracking-tight text-white">
-            {hasFailed ? "-" : unsettledAmount.toLocaleString()}
-          </p>
-          <span class="text-lg font-bold text-indigo-200">원</span>
+          {#if hasUnsettledMarketPrice && unsettledAmount === 0}
+            <p class="text-4xl font-black tracking-tight text-white">{MARKET_PRICE}</p>
+          {:else}
+            <p class="text-4xl font-black tracking-tight text-white">
+              {hasFailed ? "-" : unsettledAmount.toLocaleString()}
+            </p>
+            <span class="text-lg font-bold text-indigo-200 whitespace-nowrap">
+              원{hasUnsettledMarketPrice ? ` + ${MARKET_PRICE}` : ""}
+            </span>
+          {/if}
         </div>
         <p class="text-xs text-indigo-300 font-medium">
           {#if hasFailed}
             불러오지 못해 금액을 알 수 없습니다
           {:else}
-            총 이체 예정 {totalAmount.toLocaleString()}원 · 미정산 {unsettledItems.length}건
+            총 이체 예정 {sumLabel(monthItems)} · 미정산 {unsettledItems.length}건
           {/if}
         </p>
       </div>
@@ -687,7 +691,11 @@
                 ? 'text-gray-500 dark:text-gray-400'
                 : 'text-gray-900 dark:text-white'}"
             >
-              {formatAmount(item.amount)}<span class="text-xs font-normal">원</span>
+              {#if item.isMarketPrice}
+                {MARKET_PRICE}
+              {:else}
+                {formatAmount(item.amount)}<span class="text-xs font-normal">원</span>
+              {/if}
             </span>
 
             <button
@@ -779,16 +787,28 @@
         </div>
 
         <div>
-          <label for="ledger-amount" class="text-xs font-bold text-gray-500 dark:text-gray-400 block mb-1">금액 (원)</label>
+          <div class="flex items-center justify-between mb-1">
+            <label for="ledger-amount" class="text-xs font-bold text-gray-500 dark:text-gray-400">금액 (원)</label>
+            <!-- For an amount not known yet: the entry then reads 싯가 in place of a number -->
+            <label class="flex items-center gap-1.5 py-1 text-xs font-bold text-gray-700 dark:text-gray-300 cursor-pointer">
+              <input
+                type="checkbox"
+                bind:checked={formData.isMarketPrice}
+                class="w-4 h-4 text-indigo-600 rounded"
+              />
+              {MARKET_PRICE}
+            </label>
+          </div>
           <input
             id="ledger-amount"
             type="text"
             inputmode="numeric"
             autocomplete="off"
-            value={amountText}
+            value={formData.isMarketPrice ? MARKET_PRICE : amountText}
             on:input={onAmountInput}
+            disabled={formData.isMarketPrice}
             placeholder="0"
-            class="w-full bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white rounded-xl px-3.5 py-3 text-lg font-black outline-none border border-gray-200 dark:border-gray-700"
+            class="w-full bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white rounded-xl px-3.5 py-3 text-lg font-black outline-none border border-gray-200 dark:border-gray-700 disabled:text-gray-500 dark:disabled:text-gray-400"
           />
         </div>
 
@@ -1109,7 +1129,7 @@
               </div>
 
               <span class="text-sm font-black text-rose-600 dark:text-rose-400">
-                {debtor.totalAmount.toLocaleString()}원
+                {sumLabel(debtor.items)}
               </span>
             </div>
 
@@ -1119,7 +1139,7 @@
                 <div class="flex justify-between items-center text-gray-600 dark:text-gray-300">
                   <span class="truncate max-w-[170px]">• {it.title} ({new Date(it.date).getDate()}일)</span>
                   <span class="font-bold text-gray-800 dark:text-gray-200">
-                    {cleanAmount(it.amount).toLocaleString()}원
+                    {amountLabel(it)}
                   </span>
                 </div>
               {/each}

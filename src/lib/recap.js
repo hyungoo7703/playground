@@ -46,7 +46,8 @@ export function buildRecap({ attendance, ledger, events, posts }, year, user) {
   const perMonth = tally(myDates, (date) => Number(date.slice(5, 7)));
 
   const yearLedger = ledger.filter(isInYear);
-  const money = yearLedger.filter((item) => item.amount > 0);
+  // The 100-day milestone row carries no money; an entry still at the going rate does
+  const money = yearLedger.filter((item) => item.amount > 0 || item.isMarketPrice);
   const transfers = money.filter((item) => item.type === "이체");
   const sent = new Map(tally(transfers, (i) => i.giver, (i) => i.amount).map((p) => [p.name, p.value]));
   const received = new Map(tally(transfers, (i) => i.receiver, (i) => i.amount).map((p) => [p.name, p.value]));

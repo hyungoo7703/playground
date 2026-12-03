@@ -4,6 +4,7 @@
   import { marked } from "marked";
   import DOMPurify from "dompurify";
   import { askAIChat } from "../aiApi.js";
+  import { amountLabel } from "../ledger.js";
 
   // Configure marked for smooth chat rendering
   marked.setOptions({
@@ -148,7 +149,7 @@
     // 가계부 요약 (건수 + 금액 정확히 분리)
     let unsettledDetail = "";
     if (monthUnsettledItems && monthUnsettledItems.length > 0) {
-      unsettledDetail = "\n  * 미정산 세부항목:\n" + monthUnsettledItems.map(i => `    - ${i.title}: ${Number(i.amount).toLocaleString()}원 (${i.giver} → ${i.receiver}, ${i.date})`).join("\n");
+      unsettledDetail = "\n  * 미정산 세부항목:\n" + monthUnsettledItems.map(i => `    - ${i.title}: ${amountLabel(i)} (${i.giver} → ${i.receiver}, ${i.date})`).join("\n");
     }
 
     const ledgerStr = `이달 등록 내역 총 ${monthCount}건 (총 이체/지출 예정액: 약 ${monthTotalAmount.toLocaleString()}원), 미정산 내역: ${monthUnsettledCount}건 (총 미정산액: 약 ${monthUnsettledAmount.toLocaleString()}원)${unsettledDetail}`;

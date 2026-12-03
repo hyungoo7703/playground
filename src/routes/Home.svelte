@@ -8,6 +8,7 @@
   import { readCache, writeCache } from "../lib/cache.js";
   import { toast } from "../lib/feedback.js";
   import { openRecapYear } from "../lib/recap.js";
+  import { sumLabel } from "../lib/ledger.js";
   let isButlerOpen = false;
   // The butler pulls in marked + DOMPurify; load it on first open
   let FamilyButlerModal = null;
@@ -221,6 +222,7 @@
   let monthCount = 0;
   let monthUnsettledCount = 0;
   let monthUnsettledAmount = 0;
+  let monthUnsettledLabel = "";
   let monthTotalAmount = 0;
   let monthUnsettledItems = [];
   let ledgerLoaded = false;
@@ -241,9 +243,11 @@
       (sum, i) => sum + (parseFloat(String(i.amount).replace(/[^\d.-]/g, "")) || 0),
       0,
     );
+    monthUnsettledLabel = sumLabel(unsettled);
     monthUnsettledItems = unsettled.map((i) => ({
       title: i.title,
       amount: i.amount,
+      isMarketPrice: i.isMarketPrice,
       giver: i.giver,
       receiver: i.receiver,
       date: i.date,
@@ -607,7 +611,7 @@
         {#if ledgerLoaded}
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
             총 {monthCount}건{monthUnsettledCount > 0
-              ? ` · 미정산 ${monthUnsettledCount}건 (${monthUnsettledAmount.toLocaleString()}원)`
+              ? ` · 미정산 ${monthUnsettledCount}건 (${monthUnsettledLabel})`
               : " · 모두 정산 완료 ✨"}
           </p>
         {:else}
