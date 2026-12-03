@@ -7,6 +7,7 @@
   import { formatDate, kstNow } from "../lib/utils.js";
   import { readCache, writeCache } from "../lib/cache.js";
   import { toast } from "../lib/feedback.js";
+  import { openRecapYear } from "../lib/recap.js";
   let isButlerOpen = false;
   // The butler pulls in marked + DOMPurify; load it on first open
   let FamilyButlerModal = null;
@@ -69,6 +70,9 @@
   let attendanceStreak = 0;
   let attendanceLoaded = false;
 
+  // Year-end recap card: the year it covers while it is on show, and the days attended in it
+  let recapYear = null;
+  let recapDays = 0;
 
 
 
@@ -77,6 +81,7 @@
   async function load() {
     isDone = false;
     isStockDone = false;
+    recapYear = openRecapYear(kstNow());
     // 1. D-Day Check
 
 
@@ -253,6 +258,7 @@
     );
     const day = kstNow();
     todayCheckedIn = dates.has(formatDate(day));
+    recapDays = [...dates].filter((date) => date.startsWith(`${recapYear}-`)).length;
 
     // Streak calc. Today is still open: an unchecked today must not zero the streak
     if (!todayCheckedIn) day.setDate(day.getDate() - 1);
@@ -327,6 +333,29 @@
       class="absolute -right-10 -top-10 w-40 h-40 bg-indigo-600/20 rounded-full blur-3xl"
     ></div>
   </header>
+
+  <!-- Year-end recap: from Christmas to the end of January's first week -->
+  {#if recapYear}
+    <button
+      in:fly={{ y: -20, duration: 500 }}
+      on:click={() => navigateTo("year-recap")}
+      class="w-full relative flex items-center justify-between gap-3 p-5 rounded-[2rem] text-left text-white shadow-lg overflow-hidden bg-gradient-to-r from-slate-900 via-indigo-950 to-fuchsia-900 active:scale-[0.98] transition-all"
+    >
+      <div class="relative z-10 min-w-0">
+        <span class="text-amber-300 text-xs font-black tracking-widest">{recapYear}</span>
+        <h3 class="font-black text-lg leading-tight">가족 연말 결산 🎊</h3>
+        <p class="text-xs text-white/70 mt-1">
+          {attendanceLoaded && recapDays > 0
+            ? `${recapDays}일 출석한 한 해 돌아보기`
+            : "우리 가족의 한 해 돌아보기"}
+        </p>
+      </div>
+      <div class="relative z-10 shrink-0 bg-white/15 p-2 rounded-xl backdrop-blur-md">
+        <span class="text-2xl">✨</span>
+      </div>
+      <div class="absolute -right-6 -top-6 w-24 h-24 bg-amber-400/20 rounded-full blur-2xl"></div>
+    </button>
+  {/if}
 
   <!-- D-Day Banner -->
 

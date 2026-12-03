@@ -9,6 +9,7 @@
     import Modal from "../lib/components/Modal.svelte";
     import { toast } from "../lib/feedback.js";
     import { hasDrawn } from "../lib/rewards.js";
+    import { getGachaReward, getPerfectBonus, calcEarned } from "../lib/attendanceReward.js";
 
     let attendance = [];
     let ledgerItems = [];
@@ -104,96 +105,7 @@
     // Reward calculation
     $: myRecords = attendance.filter((a) => a.user_name === $currentUser);
 
-    // 갓챠 보상 시스템
-    const GACHA_REWARDS = [50, 100, 200, 300]; // 일일 (각 25%)
-    // 올출석 보너스 (각 33%). Balances are recounted from history, so months already earned keep their amounts
-    const PERFECT_GACHA_REWARDS_UNTIL_2026_11 = [500, 900, 1400];
-    const PERFECT_GACHA_REWARDS = [300, 500, 800]; // 2026년 12월 올출석분부터
-
-    function hashStr(str) {
-        let hash = 0;
-        for (let i = 0; i < str.length; i++) {
-            hash = (hash << 5) - hash + str.charCodeAt(i);
-            hash |= 0;
-        }
-        return Math.abs(hash);
-    }
-
-    // 해시 개선 기준 날짜: 이전 기록은 구 해시, 이후는 신 해시
-    const GACHA_FIX_DATE = "2026-03-03";
-
-    function getGachaReward(dateStr, userName) {
-        if (dateStr < GACHA_FIX_DATE) {
-            // 기존 해시 (호환성 유지)
-            return GACHA_REWARDS[hashStr(dateStr + userName) % 4];
-        }
-        // 개선된 해시: 유저별 다른 보상
-        let seed = "";
-        const maxLen = Math.max(dateStr.length, userName.length);
-        for (let i = 0; i < maxLen; i++) {
-            if (i < userName.length) seed += userName[i];
-            if (i < dateStr.length) seed += dateStr[i];
-        }
-        return GACHA_REWARDS[hashStr(seed) % 4];
-    }
-
-    function getPerfectBonus(year, month, userName) {
-        // month is 0-based: 11 is December
-        const rewards =
-            year > 2026 || (year === 2026 && month >= 11)
-                ? PERFECT_GACHA_REWARDS
-                : PERFECT_GACHA_REWARDS_UNTIL_2026_11;
-        if (year < 2026 || (year === 2026 && month < 2)) {
-            // 기존 해시 (2026년 3월 이전)
-            return rewards[hashStr(`perfect-${year}-${month}-${userName}`) % 3];
-        }
-        return rewards[
-            hashStr(`${userName}-perfect-${year}-${month}-${userName}`) % 3
-        ];
-    }
-
-    function calcEarned(records) {
-        // Group by year-month, keeping actual dates
-        const monthMap = {};
-        records.forEach((a) => {
-            const d = parseDate(a.date);
-            const key = `${d.getFullYear()}-${d.getMonth()}`;
-            if (!monthMap[key])
-                monthMap[key] = {
-                    year: d.getFullYear(),
-                    month: d.getMonth(),
-                    dates: new Map(),
-                };
-            // Store date string -> user_name for gacha calc
-            monthMap[key].dates.set(d.getDate(), a.date);
-        });
-
-        const userName = $currentUser;
-        let total = 0;
-        Object.values(monthMap).forEach(({ year, month, dates }) => {
-            const daysInMonth = new Date(year, month + 1, 0).getDate();
-            const now = kstNow();
-            const isCurrentMonth =
-                year === now.getFullYear() && month === now.getMonth();
-
-            if (!isCurrentMonth && dates.size === daysInMonth) {
-                // 올출석: 갓챠 합산 + 올출석 보너스 갓챠
-                let gachaSum = 0;
-                dates.forEach((dateStr) => {
-                    gachaSum += getGachaReward(dateStr, userName);
-                });
-                total += gachaSum + getPerfectBonus(year, month, userName);
-            } else {
-                dates.forEach((dateStr) => {
-                    total += getGachaReward(dateStr, userName);
-                });
-            }
-        });
-
-        return total;
-    }
-
-    $: totalEarned = calcEarned(myRecords);
+    $: totalEarned = calcEarned(myRecords, $currentUser);
     $: totalUsed = ledgerItems
         .filter(
             (item) =>

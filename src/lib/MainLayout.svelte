@@ -51,6 +51,7 @@
   const Stock = lazy(() => import("../routes/Stock.svelte"));
   const CardPick = lazy(() => import("../routes/CardPick.svelte"));
   const RuneGuardian = lazy(() => import("../routes/RuneGuardian.svelte"));
+  const YearRecap = lazy(() => import("../routes/YearRecap.svelte"));
 
   // 로그인 상태 및 경로 체크 함수 (백틱 사용하여 경로 수정)
   function checkAuth() {
@@ -123,6 +124,7 @@
       <Route path="attendance" component={Attendance} />
       <Route path="settings" component={Settings} />
       <Route path="menu" component={Menu} />
+      <Route path="year-recap" component={YearRecap} />
       <!-- path 없는 Route = 미등록 주소 폴백 (svelte-routing default route) -->
       <Route component={NotFound} />
       {#if isPageLoading}
