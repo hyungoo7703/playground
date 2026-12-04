@@ -5,10 +5,10 @@
     import { navigate } from "svelte-routing";
     import { isAdmin, base, currentUser } from "../lib/store.js";
     import { api } from "../lib/api.js";
-    import { toast } from "../lib/feedback.js";
+    import { toast, confirmDialog } from "../lib/feedback.js";
     import { readCache, writeCache } from "../lib/cache.js";
     import { formatDate } from "../lib/utils.js";
-    import { REWARD_LABELS, hasDrawn } from "../lib/rewards.js";
+    import { REWARD_LABELS, REWARD_WAITING, hasDrawn } from "../lib/rewards.js";
 
     // --- 상태 관리 ---
     let amounts = []; // 구글 시트에서 가져온 금액 리스트
@@ -78,6 +78,56 @@
         }
     }
 
+    // --- Admin: one-off rewards handed to a family member ---
+    let rewards = []; // those waiting, then the last few taken
+    let members = []; // who one can go to
+    let rewardTo = "";
+    let rewardNote = "";
+    let isSendingReward = false;
+    let rewardsFailed = false;
+
+    async function fetchRewards() {
+        const res = await api.getRewards();
+        rewardsFailed = !res.success;
+        if (!res.success) return;
+        rewards = res.rewards || [];
+        members = res.members || [];
+        if (!members.includes(rewardTo)) rewardTo = members[0] ?? "";
+    }
+
+    async function sendReward() {
+        const receiver = rewardTo;
+        const note = rewardNote.trim();
+        if (!receiver || !note || isSendingReward) return;
+        isSendingReward = true;
+        const res = await api.addReward({ receiver, note });
+        isSendingReward = false;
+        if (!res.success) return toast(res.message || "보상을 전달하지 못했습니다.", "error");
+
+        rewardNote = "";
+        toast(`${receiver}님에게 보상을 전달했어요.`, "success");
+        fetchRewards();
+        // The reward shows on the receiver's home either way; the push only says so sooner
+        const push = await api.sendPushNotification({
+            target_user: receiver,
+            title: "용돈 보상이 생겼어요 🎁",
+            body: `${note} · 홈에서 카드를 뽑아보세요!`,
+            url: `${window.location.origin}${base}/`,
+        });
+        if (!push.success) toast("알림은 보내지 못했어요. 받는 사람의 홈 화면에는 표시됩니다.", "info");
+    }
+
+    async function cancelReward(reward) {
+        const sure = await confirmDialog(`${reward.receiver}님에게 준 「${reward.note}」 보상을 취소할까요?`, {
+            danger: true,
+            confirmText: "보상 취소",
+        });
+        if (!sure) return;
+        const res = await api.deleteReward(reward.id);
+        if (!res.success) toast(res.message || "보상을 취소하지 못했습니다.", "error");
+        fetchRewards();
+    }
+
     /** 카드 초기화 및 셔플 */
     function initializeCards() {
         cards = amounts.map((amount, i) => ({
@@ -96,7 +146,7 @@
     async function shuffleCards() {
         if (shuffling || cards.length === 0) return;
         // A reward visit gets exactly one draw
-        if (rewardSource && pickLocked) return;
+        if (isRewardVisit && pickLocked) return;
 
         shuffling = true;
         selectedCard = null;
@@ -129,27 +179,44 @@
 
     let isSaving = false;
 
-    // A reward draw goes into the ledger as money owed to the winner.
+    // Home shows its saved copy of the waiting rewards first: one that is gone must not come back from it
+    function forgetGrant() {
+        const key = `rewards_${$currentUser}`;
+        writeCache(key, (readCache(key) ?? []).filter((reward) => reward.id !== grant.id));
+    }
+
+    // A reward draw goes into the ledger as money owed to the winner. For a handed-over reward
+    // the server writes that entry itself, in the same step that takes the reward.
     // The title must not start with "보상지급": that prefix is counted as attendance reward spending.
     async function saveRewardDraw(amountText) {
         isSaving = true;
-        const res = await api.addLedger({
-            date: formatDate(new Date()),
-            day: new Date().getDate(),
-            type: "이체",
-            title: `카드뽑기 당첨: ${amountText} (${REWARD_LABELS[rewardSource] ?? "보상"})`,
-            amount: parseInt(String(amountText).replace(/[^\d]/g, ""), 10) || 0,
-            giver: "현구",
-            receiver: $currentUser,
-            is_settled: false,
-        });
+        const res = grant
+            ? await api.claimReward({ id: grant.id, amount: amountText })
+            : await api.addLedger({
+                  date: formatDate(new Date()),
+                  day: new Date().getDate(),
+                  type: "이체",
+                  title: `카드뽑기 당첨: ${amountText} (${REWARD_LABELS[rewardSource] ?? "보상"})`,
+                  amount: parseInt(String(amountText).replace(/[^\d]/g, ""), 10) || 0,
+                  giver: "현구",
+                  receiver: $currentUser,
+                  is_settled: false,
+              });
         isSaving = false;
-        if (!res.success) {
-            toast("결과를 기록하지 못했습니다. 카드를 다시 눌러주세요.", "error");
+        if (res.reason === "gone") {
+            // Drawn for on another device, or taken back by the admin
+            forgetGrant();
+            toast(res.message, "info");
+            navigate(base || "/", { replace: true });
             return false;
         }
+        if (!res.success) {
+            toast((grant && res.message) || "결과를 기록하지 못했습니다. 카드를 다시 눌러주세요.", "error");
+            return false;
+        }
+        if (grant) forgetGrant();
         // Spend the reward so a reload cannot draw again
-        history.replaceState({ ...history.state, reward: null }, "");
+        history.replaceState({ ...history.state, reward: null, grant: null }, "");
         return true;
     }
 
@@ -166,7 +233,7 @@
             selectedCard = card.id;
             revealedAmount = card.amount;
             // A reward card is only turned over once its result is on record
-            if (rewardSource && !(await saveRewardDraw(card.amount))) {
+            if (isRewardVisit && !(await saveRewardDraw(card.amount))) {
                 pickLocked = false;
                 selectedCard = null;
                 return;
@@ -195,10 +262,13 @@
         shuffleCards();
     }
 
-    // Members may only arrive through a reward (attendance 100 days).
+    // Members may only arrive through a reward: attendance 100 days, or one an admin handed over.
     // Those links pass navigation state naming the reward; typing the address leaves none.
     // A reward this app no longer gives (an old history entry may still name one) opens nothing
     const rewardSource = REWARD_LABELS[history.state?.reward] ? history.state.reward : undefined;
+    // A handed-over reward, as Home got it from the server: { id, note }
+    const grant = history.state?.grant?.id ? history.state.grant : undefined;
+    const isRewardVisit = Boolean(rewardSource || grant);
     // No card turns until the ledger has said this reward is still unspent
     let isCheckingReward = Boolean(rewardSource);
 
@@ -225,12 +295,13 @@
     }
 
     onMount(() => {
-        if (!$isAdmin && !rewardSource) {
+        if (!$isAdmin && !isRewardVisit) {
             toast("용돈 카드뽑기는 보상을 받았을 때만 열 수 있어요.", "info");
             return navigate(base || "/", { replace: true });
         }
         fetchAmounts();
         if (rewardSource) checkRewardUnspent();
+        if ($isAdmin) fetchRewards();
     });
 </script>
 
@@ -249,6 +320,11 @@
         <p class="text-gray-500 dark:text-gray-400 mt-2 text-sm">
             카드를 골라 용돈을 받으세요!
         </p>
+        {#if grant}
+            <p class="inline-block mt-3 px-4 py-1.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-sm font-bold">
+                🎁 {grant.note}
+            </p>
+        {/if}
     </div>
 
     {#if isLoading || isCheckingReward}
@@ -337,7 +413,7 @@
                 <p class="text-center text-sm font-bold text-amber-600 dark:text-amber-400 animate-pulse">
                     결과를 기록하는 중...
                 </p>
-            {:else if rewardSource && revealed}
+            {:else if isRewardVisit && revealed}
                 <p class="text-center text-sm font-bold text-gray-500 dark:text-gray-400">
                     당첨 금액이 장부에 기록됐어요. 보상 뽑기는 한 번만 할 수 있어요.
                 </p>
@@ -375,6 +451,84 @@
                 transition:fade
             >
                 <h4
+                    class="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-widest mb-1"
+                >
+                    🎁 관리자: 1회성 용돈 보상 전달
+                </h4>
+                <p class="text-xs text-gray-600 dark:text-gray-400 mb-3">
+                    받는 사람의 홈 화면에 카드뽑기 1회가 열립니다. 뽑은 금액은 장부에 기록돼요.
+                </p>
+                {#if rewardsFailed}
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-xs text-gray-600 dark:text-gray-400">보상 목록을 불러오지 못했습니다.</p>
+                        <button
+                            type="button"
+                            on:click={fetchRewards}
+                            class="shrink-0 px-4 py-3 bg-amber-600 text-white rounded-xl font-bold text-xs"
+                        >
+                            다시 시도
+                        </button>
+                    </div>
+                {:else}
+                    <form on:submit|preventDefault={sendReward} class="space-y-2">
+                        <div class="flex gap-2">
+                            <select
+                                bind:value={rewardTo}
+                                aria-label="받을 사람"
+                                class="shrink-0 px-3 py-3 rounded-xl border-none text-sm font-bold bg-white dark:bg-slate-900 dark:text-white shadow-sm focus:ring-2 focus:ring-amber-500"
+                            >
+                                {#each members as member}
+                                    <option value={member}>{member}</option>
+                                {/each}
+                            </select>
+                            <input
+                                type="text"
+                                bind:value={rewardNote}
+                                maxlength="30"
+                                aria-label="보상 내용"
+                                placeholder="예: 심부름 보상"
+                                class="flex-1 min-w-0 px-4 py-3 rounded-xl border-none text-sm bg-white dark:bg-slate-900 dark:text-white shadow-sm focus:ring-2 focus:ring-amber-500"
+                            />
+                        </div>
+                        <button
+                            type="submit"
+                            disabled={isSendingReward || !rewardTo || !rewardNote.trim()}
+                            class="w-full py-3 bg-amber-600 text-white rounded-xl font-bold text-sm disabled:bg-slate-400 transition-colors"
+                        >
+                            {isSendingReward ? "전달하는 중..." : "보상 전달하기"}
+                        </button>
+                    </form>
+
+                    {#if rewards.length > 0}
+                        <ul class="mt-4 space-y-2 list-none p-0">
+                            {#each rewards as reward (reward.id)}
+                                <li class="flex items-center gap-2 pl-3 pr-1 min-h-[44px] bg-white dark:bg-slate-900 rounded-xl text-xs">
+                                    <span class="shrink-0 font-black text-gray-900 dark:text-white">{reward.receiver}</span>
+                                    <span class="flex-1 min-w-0 truncate text-gray-700 dark:text-gray-300">{reward.note}</span>
+                                    {#if reward.status === REWARD_WAITING}
+                                        <span class="shrink-0 font-bold text-amber-700 dark:text-amber-400">대기 중</span>
+                                        <button
+                                            type="button"
+                                            on:click={() => cancelReward(reward)}
+                                            class="shrink-0 px-3 min-h-[44px] font-bold text-red-600 dark:text-red-400"
+                                        >
+                                            취소
+                                        </button>
+                                    {:else}
+                                        <span class="shrink-0 pr-2 font-bold text-emerald-700 dark:text-emerald-400">받음 · {reward.amount}</span>
+                                    {/if}
+                                </li>
+                            {/each}
+                        </ul>
+                    {/if}
+                {/if}
+            </div>
+
+            <div
+                class="mt-4 bg-amber-50 dark:bg-slate-800/50 p-5 rounded-2xl border border-amber-100 dark:border-slate-700"
+                transition:fade
+            >
+                <h4
                     class="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-widest mb-3"
                 >
                     🔧 관리자: 금액 관리
@@ -385,13 +539,13 @@
                         bind:value={newAmount}
                         aria-label="새 금액"
                         placeholder="예: 10,000원"
-                        class="flex-1 px-4 py-3 rounded-xl border-none text-sm bg-white dark:bg-slate-900 dark:text-white shadow-sm focus:ring-2 focus:ring-amber-500"
+                        class="flex-1 min-w-0 px-4 py-3 rounded-xl border-none text-sm bg-white dark:bg-slate-900 dark:text-white shadow-sm focus:ring-2 focus:ring-amber-500"
                         on:keydown={(e) => e.key === "Enter" && !e.isComposing && addAmount()}
                     />
                     <button
                         on:click={addAmount}
                         disabled={isAdding || !newAmount}
-                        class="px-5 bg-amber-600 text-white rounded-xl font-bold text-sm disabled:bg-slate-400 transition-colors"
+                        class="shrink-0 whitespace-nowrap px-5 bg-amber-600 text-white rounded-xl font-bold text-sm disabled:bg-slate-400 transition-colors"
                     >
                         {isAdding ? ".." : "추가"}
                     </button>

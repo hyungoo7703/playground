@@ -73,6 +73,15 @@
   let attendanceStreak = 0;
   let attendanceLoaded = false;
 
+  // One-off allowance rewards handed to this user and not yet drawn for: [{ id, note }].
+  // Kept per user: the saved copies outlive a logout, and these are nobody else's
+  let waitingRewards = [];
+  const rewardsKey = () => `rewards_${$currentUser}`;
+
+  function openReward() {
+    navigate(`${base}/card-pick`, { state: { grant: waitingRewards[0] } });
+  }
+
   // Year-end recap card: the year it covers while it is on show, and the days attended in it
   let recapYear = null;
   let recapDays = 0;
@@ -130,6 +139,7 @@
     }
     const cachedLedger = readCache("ledger");
     if (cachedLedger) applyLedger(cachedLedger);
+    waitingRewards = readCache(rewardsKey()) ?? [];
 
     const cachedStocks = readCache("stocks");
     if (cachedStocks) applyStocks(cachedStocks);
@@ -163,6 +173,8 @@
         writeCache("events", res.events || []);
         writeCache("attendance", res.attendance || []);
         writeCache("ledger", res.ledger || []);
+        waitingRewards = res.rewards || [];
+        writeCache(rewardsKey(), waitingRewards);
         applyEvents(res.events || []);
         applyAttendance(res.attendance || []);
         attendanceLoaded = true;
@@ -384,6 +396,31 @@
       class="absolute -right-10 -top-10 w-40 h-40 bg-indigo-600/20 rounded-full blur-3xl"
     ></div>
   </header>
+
+  <!-- A reward waiting to be drawn for: the one thing on this page that is money to collect -->
+  {#if waitingRewards.length > 0}
+    <button
+      in:fly={{ y: -20, duration: 500 }}
+      on:click={openReward}
+      class="w-full relative flex items-center justify-between gap-3 p-5 rounded-[2rem] text-left text-amber-950 shadow-lg overflow-hidden bg-gradient-to-r from-amber-300 to-yellow-400 active:scale-[0.98] transition-all"
+    >
+      <div class="relative z-10 min-w-0">
+        <h3 class="font-black text-lg leading-tight">용돈 보상이 생겼어요</h3>
+        <!-- A long note gives way; how many more there are does not -->
+        <p class="flex text-xs font-bold text-amber-900 mt-1">
+          <span class="truncate">{waitingRewards[0].note}</span>
+          {#if waitingRewards.length > 1}
+            <span class="shrink-0 whitespace-pre"> 외 {waitingRewards.length - 1}개</span>
+          {/if}
+        </p>
+        <p class="text-xs text-amber-900 mt-0.5">눌러서 카드를 뽑아보세요</p>
+      </div>
+      <div class="relative z-10 shrink-0 bg-white/40 p-2 rounded-xl">
+        <span class="text-2xl">🎁</span>
+      </div>
+      <div class="absolute -right-6 -top-6 w-24 h-24 bg-white/30 rounded-full blur-2xl"></div>
+    </button>
+  {/if}
 
   <!-- Year-end recap: from Christmas to the end of January's first week -->
   {#if recapYear}

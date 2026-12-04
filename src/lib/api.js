@@ -38,6 +38,7 @@ const SHAPES = {
     posts: (item) => withText(item, ["author", "category", "title", "content", "image_url"]),
     comments: (item) => withText(item, ["author", "content"]),
     stocks: (item) => withText(item, ["stock_name", "owner", "currency", "memo"]),
+    rewards: (item) => withText(item, ["receiver", "note", "status", "amount"]),
 };
 
 function normalize(result) {
@@ -111,7 +112,7 @@ export const api = {
     // Auth
     login: (password) => fetchFromGAS('login', { password }),
 
-    // 자주 쓰는 데이터(일정+출석+장부)를 한 번의 왕복으로
+    // 자주 쓰는 데이터(일정+출석+장부)와 내 앞으로 온 보상을 한 번의 왕복으로
     bootstrap: () => fetchFromGAS('bootstrap'),
 
     // Ledger
@@ -121,6 +122,12 @@ export const api = {
     settleLedger: (data) => fetchFromGAS('settleLedger', data), // is_settled만 변경 (멤버 허용)
     deleteLedger: (id) => fetchFromGAS('deleteLedger', { id }),
     batchAddLedger: (items) => fetchFromGAS('batchAddLedger', { items }),
+
+    // One-off allowance rewards: an admin hands one over, its receiver takes it by drawing a card
+    getRewards: () => fetchFromGAS('getRewards'),
+    addReward: (data) => fetchFromGAS('addReward', data),
+    deleteReward: (id) => fetchFromGAS('deleteReward', { id }),
+    claimReward: (data) => fetchFromGAS('claimReward', data),
 
     // Events
     getEvents: () => fetchFromGAS('getEvents'),
