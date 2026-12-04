@@ -26,7 +26,7 @@
 
   const location = useLocation();
 
-  // The game and occasional tools load on first visit (svelte-routing awaits
+  // Occasional tools load on first visit (svelte-routing awaits
   // a function component). A tab left open across a deploy can request
   // chunk hashes that no longer exist, so reload once to pick up the new build.
   // The router asks again on every history change, the back button included: it has to
@@ -52,7 +52,6 @@
 
   const Stock = lazy(() => import("../routes/Stock.svelte"));
   const CardPick = lazy(() => import("../routes/CardPick.svelte"));
-  const RuneGuardian = lazy(() => import("../routes/RuneGuardian.svelte"));
   const YearRecap = lazy(() => import("../routes/YearRecap.svelte"));
 
   // 로그인 상태 및 경로 체크 함수 (백틱 사용하여 경로 수정)
@@ -101,17 +100,10 @@
     prevPath = $location.pathname;
     if (typeof window !== "undefined") window.scrollTo(0, 0);
   }
-
-  // The game takes the whole screen: no padding, no tab bar, no page scroll
-  $: isGameplayPage = $location.pathname.includes("/rune-guardian");
 </script>
 
-<div
-  class="relative flex flex-col bg-gray-100 dark:bg-gray-900 {isGameplayPage
-    ? 'h-[100dvh] overflow-hidden overflow-clip'
-    : 'min-h-screen'}"
->
-  <main class={isGameplayPage ? "flex-1 overflow-hidden overflow-clip relative" : "p-4 sm:p-6 pb-24"}>
+<div class="relative flex flex-col min-h-screen bg-gray-100 dark:bg-gray-900">
+  <main class="p-4 sm:p-6 pb-24">
     {#if !$isLoggedIn}
       <Login />
     {:else}
@@ -120,7 +112,6 @@
       <Route path="bulletin-board" component={BulletinBoard} />
       <Route path="ledger" component={Ledger} />
       <Route path="stock" component={Stock} />
-      <Route path="rune-guardian" component={RuneGuardian} />
       <Route path="food-spinner" component={FoodSpinner} />
       <Route path="card-pick" component={CardPick} />
       <Route path="attendance" component={Attendance} />
@@ -135,12 +126,11 @@
     {/if}
   </main>
 
-  {#if $isLoggedIn && $location.pathname !== `${base}/login` && !isGameplayPage}
+  {#if $isLoggedIn && $location.pathname !== `${base}/login`}
     <TabBar />
   {/if}
 
-  <!-- The game draws its own screen and asks the server for little: no bar over it -->
-  {#if $pendingRequests > 0 && !isGameplayPage}
+  {#if $pendingRequests > 0}
     <div class="sync-bar" aria-hidden="true" transition:fade={{ duration: 200 }}><span></span></div>
   {/if}
 

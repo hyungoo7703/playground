@@ -6,7 +6,7 @@ export const deferredPrompt = writable(null);
 // "session" is the token the server signs at login; "accessCode" is what devices kept before tokens existed
 export const isLoggedIn = writable(Boolean(localStorage.getItem("session") || localStorage.getItem("accessCode")));
 
-// 로그인 정보만 삭제 (게임 세이브, 다크모드 등은 유지)
+// 로그인 정보만 삭제 (다크모드 등은 유지)
 export function signOut() {
   ["session", "accessCode", "userName", "currentUser", "role", "aiToken"].forEach((key) => localStorage.removeItem(key));
   location.reload();

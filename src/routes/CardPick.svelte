@@ -197,7 +197,8 @@
 
     // Members may only arrive through a reward (attendance 100 days).
     // Those links pass navigation state naming the reward; typing the address leaves none.
-    const rewardSource = history.state?.reward;
+    // A reward this app no longer gives (an old history entry may still name one) opens nothing
+    const rewardSource = REWARD_LABELS[history.state?.reward] ? history.state.reward : undefined;
     // No card turns until the ledger has said this reward is still unspent
     let isCheckingReward = Boolean(rewardSource);
 
