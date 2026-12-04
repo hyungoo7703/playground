@@ -183,6 +183,8 @@
     let pickLocked = false; // 150ms 애니메이션 사이 연타로 당첨 카드가 바뀌는 것 방지
 
     let isSaving = false;
+    // A handed-over reward that turns up a card with no money on it (꽝) is not put on the ledger
+    let isDrawOnLedger = true;
 
     // Home shows its saved copy of the waiting rewards first: one that is gone must not come back from it
     function forgetGrant() {
@@ -221,6 +223,7 @@
             toast((res.reason === "cards_changed" && res.message) || "결과를 기록하지 못했습니다. 카드를 다시 눌러주세요.", "error");
             return false;
         }
+        isDrawOnLedger = res.recorded !== false;
         if (grant) forgetGrant();
         // An admin drawing for a reward of their own has the list of rewards on this very page
         if (grant && $isAdmin) fetchRewards();
@@ -424,7 +427,7 @@
                 </p>
             {:else if isRewardVisit && revealed}
                 <p class="text-center text-sm font-bold text-gray-500 dark:text-gray-400">
-                    당첨 금액이 장부에 기록됐어요. 보상 뽑기는 한 번만 할 수 있어요.
+                    {isDrawOnLedger ? "당첨 금액이 장부에 기록됐어요." : "꽝은 장부에 기록되지 않아요."} 보상 뽑기는 한 번만 할 수 있어요.
                 </p>
             {:else}
                 <button
