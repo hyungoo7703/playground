@@ -79,9 +79,13 @@
     }
 
     // --- Admin: one-off rewards handed to a family member ---
-    let rewards = []; // those waiting, then the last few taken
-    let members = []; // who one can go to
-    let rewardTo = "";
+    // Shown from the copy saved last time, so the form has its names before the server answers
+    const savedRewards = readCache("reward_admin");
+    let rewards = savedRewards?.rewards ?? []; // those waiting, then the last few taken
+    let members = savedRewards?.members ?? []; // who one can go to, the admin included
+    // The admin is on the list to try a reward out on themselves, but is rarely who it is for
+    const firstOther = () => members.find((member) => member !== $currentUser) ?? members[0] ?? "";
+    let rewardTo = firstOther();
     let rewardNote = "";
     let isSendingReward = false;
     let rewardsFailed = false;
@@ -92,7 +96,8 @@
         if (!res.success) return;
         rewards = res.rewards || [];
         members = res.members || [];
-        if (!members.includes(rewardTo)) rewardTo = members[0] ?? "";
+        writeCache("reward_admin", { rewards, members });
+        if (!members.includes(rewardTo)) rewardTo = firstOther();
     }
 
     async function sendReward() {
@@ -217,6 +222,8 @@
             return false;
         }
         if (grant) forgetGrant();
+        // An admin drawing for a reward of their own has the list of rewards on this very page
+        if (grant && $isAdmin) fetchRewards();
         // Spend the reward so a reload cannot draw again
         history.replaceState({ ...history.state, reward: null, grant: null }, "");
         return true;
@@ -481,6 +488,8 @@
                             >
                                 {#each members as member}
                                     <option value={member}>{member}</option>
+                                {:else}
+                                    <option value="">불러오는 중...</option>
                                 {/each}
                             </select>
                             <input
