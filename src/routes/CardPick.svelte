@@ -211,7 +211,9 @@
             return false;
         }
         if (!res.success) {
-            toast((grant && res.message) || "결과를 기록하지 못했습니다. 카드를 다시 눌러주세요.", "error");
+            // Only the server's own refusal is worth repeating: a request that never arrived
+            // comes back with the browser's wording
+            toast((res.reason === "cards_changed" && res.message) || "결과를 기록하지 못했습니다. 카드를 다시 눌러주세요.", "error");
             return false;
         }
         if (grant) forgetGrant();
